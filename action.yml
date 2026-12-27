@@ -1,0 +1,42 @@
+name: Publish with ftch
+description: Publishes Android, Gradle and Swift packages to ftch.dev when you push a version tag. It needs no token.
+branding:
+  icon: upload-cloud
+  color: green
+
+inputs:
+  org:
+    description: The organization on ftch.dev
+    required: true
+  directory:
+    description: The folder of the project, if it isn't the root of the repository
+    default: .
+  args:
+    description: More flags for ftch publish, one per line. Without any, it publishes what this repository published before.
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Install ftch
+      shell: bash
+      run: curl -fsSL https://ftch.dev/install.sh | sh
+
+    - name: Publish
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      env:
+        ORG: ${{ inputs.org }}
+        ARGS: ${{ inputs.args }}
+        IS_VERSION: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+      run: |
+        flags=(--org="$ORG")
+        while read -r flag; do
+          [ -z "$flag" ] || flags+=("$flag")
+        done <<< "$ARGS"
+        if [ "$IS_VERSION" = true ]; then
+          ftch publish "${flags[@]}" --yes
+        else
+          echo "This isn't a pushed tag, so ftch only shows what it would publish."
+          ftch publish "${flags[@]}" --dry-run
+        fi
