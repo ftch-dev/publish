@@ -20,7 +20,7 @@ runs:
   steps:
     - name: Install ftch
       shell: bash
-      run: curl -fsSL https://ftch.dev/install.sh | sh
+      run: curl -fsSL https://ftch.sh | sh
 
     - name: Publish
       shell: bash
