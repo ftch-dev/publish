@@ -52,5 +52,8 @@ modules yourself:
             --module=:networking
 ```
 
+Only Xcode can build an XCFramework from a Swift package. For one of those, write
+`runs-on: macos-latest`.
+
 If your build needs a certain version of Java, add `actions/setup-java` before
 this step.
