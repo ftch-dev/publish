@@ -1,5 +1,5 @@
 name: Publish with ftch
-description: Publishes Android, Gradle and Swift packages to ftch.dev when you push a version tag. It needs no token.
+description: Publishes Android, Gradle and Swift packages to ftch.dev when you push a version tag, and previews of pull requests. It needs no token.
 branding:
   icon: upload-cloud
   color: green
@@ -23,12 +23,15 @@ runs:
       run: curl -fsSL https://ftch.sh | sh
 
     - name: Publish
+      if: ${{ github.event.action != 'closed' }}
       shell: bash
       working-directory: ${{ inputs.directory }}
       env:
         ORG: ${{ inputs.org }}
         ARGS: ${{ inputs.args }}
         IS_VERSION: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+        IS_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
+        IS_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
       run: |
         flags=(--org="$ORG")
         while read -r flag; do
@@ -36,7 +39,52 @@ runs:
         done <<< "$ARGS"
         if [ "$IS_VERSION" = true ]; then
           ftch publish "${flags[@]}" --yes
+        elif [ "$IS_FORK" = true ]; then
+          echo "::notice::GitHub gives a pull request from a fork no right to publish, so there is no preview of this one."
+        elif [ "$IS_PULL_REQUEST" = true ]; then
+          ftch publish "${flags[@]}" --yes --json > "$RUNNER_TEMP/ftch-preview.json"
         else
           echo "This isn't a pushed tag, so ftch only shows what it would publish."
           ftch publish "${flags[@]}" --dry-run
+        fi
+
+    - name: Comment on the pull request
+      if: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository }}
+      shell: bash
+      env:
+        ORG: ${{ inputs.org }}
+        DIRECTORY: ${{ inputs.directory }}
+        ARGS: ${{ inputs.args }}
+        COMMIT: ${{ github.event.pull_request.head.sha }}
+        COMMENTS: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments
+        COMMENT: repos/${{ github.repository }}/issues/comments
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        # A workflow can publish several projects. Each has a comment of its own, which the next push changes.
+        mark="<!-- ftch $(printf '%s\n' "$ORG" "$DIRECTORY" "$ARGS" | cksum | cut -d ' ' -f 1) -->"
+        write_body() {
+          jq -r --arg mark "$mark" --arg commit "$COMMIT" --arg folder "${DIRECTORY#./}" '
+            [.packages[] | select(.preview and (.state == "published" or .state == "live"))] | select(length > 0) |
+            $mark,
+            "<img src=\"https://ftch.dev/favicon.svg\" width=\"20\" align=\"absmiddle\" alt=\"\">&nbsp; **Preview ready** for \($commit)\(if $folder == "." or $folder == "" then "" else " in `\($folder)`" end)",
+            "", "```bash", (.[] | "ftch add \(.package):\(.preview)"), "```", "",
+            "After a new push, run \(if length > 1 then "them" else "it" end) again. To go back to the release, run `ftch add \(map(.package) | join(" "))`.",
+            "", "<details><summary>Without the ftch CLI</summary>",
+            "", (if .[0].dependency | startswith(".") then "```swift" else "```kotlin" end), .[].dependency, "```",
+            "", "</details>"
+          ' "$RUNNER_TEMP/ftch-preview.json"
+        }
+        comment() {
+          known=$(gh api --paginate "$COMMENTS?per_page=100" --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$mark\"))) | \"\(.id) \(.body | contains(\"$COMMIT\"))\"") || return 1
+          known=${known%%$'\n'*} is_there=${known#* } known=${known%% *}
+          if [ "$is_there" = true ]; then
+            return # The job runs again for the same commit.
+          elif [ -n "$known" ]; then
+            gh api --method PATCH "$COMMENT/$known" --field body=@- --silent <<< "$1"
+          else
+            gh api --method POST "$COMMENTS" --field body=@- --silent <<< "$1"
+          fi
+        }
+        if ! body=$(write_body) || { [ -n "$body" ] && ! comment "$body"; }; then
+          echo "::notice::The preview is live, but this job can't write a comment. For that, it needs the permission pull-requests: write, and a runner with jq and gh."
         fi
