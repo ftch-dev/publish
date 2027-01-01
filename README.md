@@ -81,7 +81,8 @@ modules yourself:
 ```
 
 Only Xcode can build an XCFramework from a Swift package. For one of those, write
-`runs-on: macos-latest`.
+`runs-on: macos-latest`. If your package uses others, a pull request keeps what Xcode
+has compiled, so the next push builds faster. A release always compiles everything.
 
 If your build needs a certain version of Java, add `actions/setup-java` before
 this step.

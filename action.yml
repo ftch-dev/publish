@@ -22,6 +22,24 @@ runs:
       shell: bash
       run: curl -fsSL https://ftch.sh | sh
 
+    # Only a pull request builds more than once. A release always compiles everything itself.
+    - name: Look for Xcode
+      id: xcode
+      if: ${{ runner.os == 'macOS' && github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository }}
+      shell: bash
+      env:
+        DIRECTORY: ${{ inputs.directory }}
+        ARGS: ${{ inputs.args }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/xcode-cache.sh"
+
+    - name: Keep what Xcode compiles
+      if: ${{ steps.xcode.outputs.key }}
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.xcode.outputs.folder }}
+        key: ${{ steps.xcode.outputs.key }}
+        restore-keys: ${{ steps.xcode.outputs.similar }}
+
     - name: Publish
       if: ${{ github.event.action != 'closed' }}
       shell: bash
@@ -29,6 +47,7 @@ runs:
       env:
         ORG: ${{ inputs.org }}
         ARGS: ${{ inputs.args }}
+        FTCH_XCODE_CACHE: ${{ steps.xcode.outputs.folder }}
         IS_VERSION: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
         IS_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
         IS_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
