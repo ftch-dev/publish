@@ -20,7 +20,7 @@ runs:
   steps:
     - name: Install ftch
       shell: bash
-      run: curl -fsSL https://ftch.sh | sh
+      run: curl -fsSL --connect-timeout 10 --retry 5 https://ftch.sh | sh # A lost connection gets another try.
 
     # Only a pull request builds more than once. A release always compiles everything itself.
     - name: Look for Xcode

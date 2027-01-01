@@ -52,5 +52,5 @@ send() {
 }
 
 if ! body=$(fill_in) || ! send "$body"; then
-  echo "::notice::The preview is live, but this job can't write a comment. For that, it needs the permission pull-requests: write, and a runner with jq and gh."
+  echo "::notice::The preview is live, but this job can't write a comment. For that, it needs the permission pull-requests: write, a runner with jq and gh, and a pull request that isn't locked."
 fi
